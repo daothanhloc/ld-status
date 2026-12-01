@@ -1,0 +1,15 @@
+# systemd *user* service: starts ld-status whenever WSL starts.
+# Install: see README "Start automatically with WSL".
+[Unit]
+Description=ld-status phone dashboard
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/ld-status
+# Replace with the output of `which node` if it isn't /usr/bin/node (e.g. nvm installs).
+ExecStart=/usr/bin/node src/main.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
