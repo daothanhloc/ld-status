@@ -64,7 +64,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 
 test('spawns powershell with the windows script path', () => {
   const { spawnFn, children } = fakeSpawner();
-  const m = createMedia({ spawnFn, scriptPath: '/x/helper.ps1', toWinPath: () => 'C:\\x\\helper.ps1', onUpdate() {} });
+  const m = createMedia({ spawnFn, scriptPath: '/x/helper.ps1', toWinPath: () => 'C:\\x\\helper.ps1', command: 'powershell.exe', onUpdate() {} });
   m.start();
   m.stop();
   assert.equal(children[0].cmd, 'powershell.exe');
@@ -211,6 +211,63 @@ test('polls state on the interval', async () => {
     mock.timers.tick(2000);
     await tick();
     assert.ok(children[0].requests.filter((r) => r.cmd === 'state').length >= 3);
+    m.stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// ---- review fixes ----
+import { powershellCommand } from '../src/media.js';
+
+test('powershellCommand: bare name when on PATH, absolute Windows path otherwise', () => {
+  const abs = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+  assert.equal(powershellCommand('/usr/bin:/mnt/c/Windows/System32/WindowsPowerShell/v1.0',
+    (p) => p === abs), 'powershell.exe');
+  assert.equal(powershellCommand('/usr/local/bin:/usr/bin:/bin', () => false), abs);
+  assert.equal(powershellCommand(undefined, () => false), abs);
+});
+
+test('3 timeouts in a row: helper is killed, reported unavailable, and respawned', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    const { spawnFn, children } = fakeSpawner({ autoReply: false });
+    let killed = 0;
+    const updates = [];
+    const m = createMedia({ spawnFn, scriptPath: 'h.ps1', toWinPath: (p) => p, onUpdate: (s) => updates.push(s), pollMs: 1e8 });
+    m.start();
+    children[0].kill = () => { killed++; children[0].emit('exit', null); };
+    // helper answers its startup request, then hangs: 3 commands time out
+    const first = children[0].requests[0];
+    children[0].reply({ id: first.id, ok: true, media: PLAYING });
+    await tick();
+    m.command('next'); m.command('next'); m.command('next');
+    mock.timers.tick(2000);
+    await tick();
+    assert.equal(killed, 1);
+    assert.equal(updates.at(-1).status, 'unavailable');
+    mock.timers.tick(1000);
+    assert.equal(children.length, 2);
+    m.stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('slow cold start is not mistaken for a hang; no reply within 30 s is', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    const { spawnFn, children } = fakeSpawner({ autoReply: false });
+    let killed = 0;
+    const m = createMedia({ spawnFn, scriptPath: 'h.ps1', toWinPath: (p) => p, onUpdate() {} });
+    m.start();
+    children[0].kill = () => { killed++; children[0].emit('exit', null); };
+    for (let s = 0; s < 29; s++) mock.timers.tick(1000); // polls time out meanwhile
+    await tick();
+    assert.equal(killed, 0, 'killed during startup');
+    mock.timers.tick(1000);
+    await tick();
+    assert.equal(killed, 1, 'not killed after 30 s of silence');
     m.stop();
   } finally {
     mock.timers.reset();

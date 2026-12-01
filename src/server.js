@@ -32,14 +32,25 @@ async function serveFile(res, publicDir, relPath) {
   }
 }
 
-export function createServer({ config, hub, media, publicDir }) {
+export function createServer({ config, hub, media, publicDir, pingMs = PING_MS }) {
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://local');
+    // Nothing a client sends may take the process down.
+    try {
+      await handle(req, res);
+    } catch {
+      if (!res.headersSent) send(res, 500, 'error');
+      else res.end();
+    }
+  });
+
+  async function handle(req, res) {
+    let url;
     let path;
     try {
+      url = new URL(req.url, 'http://local');
       path = decodeURIComponent(url.pathname);
     } catch {
-      return send(res, 400, 'bad path');
+      return send(res, 400, 'bad request');
     }
     const authed = keyMatches(url.searchParams.get('key'), config.key);
 
@@ -60,7 +71,8 @@ export function createServer({ config, hub, media, publicDir }) {
         const push = () => res.write(`data: ${JSON.stringify(hub.snapshot())}\n\n`);
         push();
         const off = hub.subscribe(push);
-        const ping = setInterval(() => res.write(': ping\n\n'), PING_MS);
+        // A named event (not a comment) so the page can tell the link is alive.
+        const ping = setInterval(() => res.write(`event: ping\ndata: ${Date.now()}\n\n`), pingMs);
         req.on('close', () => { off(); clearInterval(ping); });
         return;
       }
@@ -69,7 +81,10 @@ export function createServer({ config, hub, media, publicDir }) {
       if (m) {
         if (req.method !== 'POST') return send(res, 405, 'method not allowed');
         if (!ACTIONS.has(m[1])) return send(res, 400, 'unknown action');
-        const state = await media.command(m[1]);
+        let state = await media.command(m[1]);
+        // A single slow reply isn't proof the helper is down; the helper
+        // reports that itself (via the hub). Answer with the last known state.
+        if (state.status === 'unavailable' && hub.snapshot().media) state = hub.snapshot().media;
         return send(res, 200, JSON.stringify(state), 'application/json');
       }
       return send(res, 404, 'not found');
@@ -77,5 +92,5 @@ export function createServer({ config, hub, media, publicDir }) {
 
     if (req.method !== 'GET') return send(res, 405, 'method not allowed');
     return serveFile(res, publicDir, path);
-  });
+  }
 }

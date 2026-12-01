@@ -4,9 +4,13 @@
 #   out: {"id":1,"ok":true,"media":{"status":"playing"|"paused"|"none","title":"","artist":"","app":""}}
 #        {"id":1,"ok":false,"error":"..."}
 $ErrorActionPreference = 'Stop'
+# Explicit UTF-8 streams instead of [Console] encodings: those may not apply
+# to redirected pipes (Vietnamese titles would turn into "?") and can throw
+# when no console is attached.
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
-[Console]::InputEncoding = $utf8NoBom
-[Console]::OutputEncoding = $utf8NoBom
+$script:In = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8NoBom)
+$script:Out = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8NoBom)
+$script:Out.AutoFlush = $true
 
 # --- WinRT async helper -------------------------------------------------------
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -62,26 +66,32 @@ function Invoke-Action([string]$cmd) {
     return
   }
   $session = $script:Manager.GetCurrentSession()
-  $done = $false
+  $useKey = $true
   if ($null -ne $session) {
     $op = switch ($cmd) {
       'prev'      { $session.TrySkipPreviousAsync() }
       'next'      { $session.TrySkipNextAsync() }
       'playpause' { $session.TryTogglePlayPauseAsync() }
     }
-    try { $done = [bool](Await $op ([bool])) } catch { $done = $false }
+    try {
+      # $false = the player refused; fall back to the media key.
+      $useKey = -not [bool](Await $op ([bool]))
+    } catch {
+      # Timed out: the action may still complete, so a key press now could
+      # skip twice or undo a toggle. Do nothing more.
+      $useKey = $false
+    }
   }
-  if (-not $done) { [LdStatus.Keys]::Press($VK[$cmd]) }
+  if ($useKey) { [LdStatus.Keys]::Press($VK[$cmd]) }
   Start-Sleep -Milliseconds 150   # let the player update before we read state
 }
 
 function Write-Reply($obj) {
-  [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4))
-  [Console]::Out.Flush()
+  $script:Out.WriteLine(($obj | ConvertTo-Json -Compress -Depth 4))
 }
 
 # --- Main loop ----------------------------------------------------------------------
-while ($null -ne ($line = [Console]::In.ReadLine())) {
+while ($null -ne ($line = $script:In.ReadLine())) {
   if ($line.Trim() -eq '') { continue }
   $id = $null
   try {

@@ -42,3 +42,23 @@ export function formatClock(ms, tz) {
   });
   return { time: hhmm(p), date: p.weekday + ', ' + p.day + ' ' + p.month };
 }
+
+// Text under a usage bar. kind: 'fiveHour' | 'sevenDay'.
+export function resetLabel(kind, resetsAtMs, nowMs, tz) {
+  if (resetsAtMs == null) return kind === 'fiveHour' ? 'no active window' : '';
+  if (resetsAtMs <= nowMs) return 'resetting…';
+  return kind === 'fiveHour'
+    ? 'resets ' + formatRelative(resetsAtMs, nowMs)
+    : 'resets ' + formatWeekly(resetsAtMs, tz);
+}
+
+// Whether the usage numbers may be shown as live. Stale numbers never are:
+// not after a failed poll, and not while the page is cut off from the PC.
+export function usageView(usage, connected) {
+  if (!usage || (usage.status !== 'ok' && (!usage.reason || usage.reason === 'starting'))) {
+    return { live: false, reason: 'waiting for data…', updatedAt: usage ? usage.updatedAt : null };
+  }
+  if (usage.status !== 'ok') return { live: false, reason: usage.reason, updatedAt: usage.updatedAt };
+  if (!connected) return { live: false, reason: 'disconnected from PC', updatedAt: usage.updatedAt };
+  return { live: true };
+}

@@ -82,11 +82,15 @@ export function createUsagePoller({
       return { error: 'offline' };
     }
     if (!res.ok) return { error: res.status === 401 ? 'login expired — open Claude Code' : `HTTP ${res.status}` };
+    let data;
     try {
-      return { data: parseUsageResponse(await res.json()) };
+      data = parseUsageResponse(await res.json());
     } catch {
       return { error: 'bad response' };
     }
+    // Shape not recognised (the endpoint is undocumented and may change).
+    if (!data.fiveHour && !data.sevenDay) return { error: 'unexpected response' };
+    return { data };
   }
 
   async function pollOnce() {

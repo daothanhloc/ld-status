@@ -35,3 +35,31 @@ test('clock', () => {
   // midnight renders as 00, not 24
   assert.equal(formatClock(Date.UTC(2026, 11, 1, 17, 5), TZ).time, '00:05');
 });
+
+// ---- review fixes ----
+import { resetLabel, usageView } from '../public/format.js';
+
+test('resetLabel five-hour', () => {
+  const now = Date.UTC(2026, 11, 1, 7, 0);
+  assert.equal(resetLabel('fiveHour', now + 108 * 60e3, now, TZ), 'resets in 1h 48m');
+  assert.equal(resetLabel('fiveHour', now - 1, now, TZ), 'resetting…');
+  assert.equal(resetLabel('fiveHour', null, now, TZ), 'no active window');
+});
+
+test('resetLabel weekly, including a reset already in the past', () => {
+  const now = Date.UTC(2026, 11, 1, 7, 0);
+  assert.equal(resetLabel('sevenDay', Date.UTC(2026, 11, 4, 2, 0), now, TZ), 'resets Fri 09:00');
+  assert.equal(resetLabel('sevenDay', now - 60e3, now, TZ), 'resetting…');
+  assert.equal(resetLabel('sevenDay', null, now, TZ), '');
+});
+
+test('usageView: live only when ok and connected', () => {
+  const ok = { status: 'ok', fiveHour: { pct: 1, resetsAt: null }, sevenDay: null, updatedAt: 1000, reason: null };
+  assert.deepEqual(usageView(ok, true), { live: true });
+  assert.deepEqual(usageView(ok, false), { live: false, reason: 'disconnected from PC', updatedAt: 1000 });
+  assert.deepEqual(usageView({ ...ok, status: 'unavailable', reason: 'HTTP 500' }, true),
+    { live: false, reason: 'HTTP 500', updatedAt: 1000 });
+  assert.deepEqual(usageView(null, true), { live: false, reason: 'waiting for data…', updatedAt: null });
+  assert.deepEqual(usageView({ ...ok, status: 'unavailable', reason: 'starting', updatedAt: null }, true),
+    { live: false, reason: 'waiting for data…', updatedAt: null });
+});

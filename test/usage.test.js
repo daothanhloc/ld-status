@@ -151,3 +151,16 @@ test('never writes credentials', async () => {
   assert.equal(readFileSync(credentialsPath, 'utf8'), before.content);
   assert.equal(statSync(credentialsPath).mtimeMs, before.mtime);
 });
+
+test('200 reply with no recognised windows is an error, not ok', async () => {
+  const credentialsPath = credFile({ accessToken: 'tok', expiresAt: NOW + 3600e3 });
+  const poller = createUsagePoller({
+    config: { credentialsPath },
+    fetchFn: async () => jsonResponse(200, { something_else: 1 }),
+    now: () => NOW,
+    onUpdate: () => {},
+  });
+  const s = await poller.pollOnce();
+  assert.equal(s.status, 'unavailable');
+  assert.equal(s.reason, 'unexpected response');
+});

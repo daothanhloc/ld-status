@@ -39,18 +39,27 @@ token is never printed. If you get something else, see "Usage panel" below.
 ```bash
 node --input-type=module -e '
 const { createMedia } = await import("./src/media.js");
-const m = createMedia({ scriptPath: "windows/media-helper.ps1", onUpdate() {} });
+let ready = false;
+const m = createMedia({ scriptPath: "windows/media-helper.ps1", onUpdate: (s) => { ready = ready || s.status !== "unavailable"; } });
+const t0 = Date.now();
 m.start();
-const t = Date.now();
-console.log("state    ", await m.command("state"), Date.now() - t, "ms");
-console.log("playpause", await m.command("playpause"));
-console.log("volup    ", await m.command("volup"));
+while (!ready && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 250));
+console.log(ready ? `helper ready after ${Date.now() - t0} ms` : "helper did NOT start within 30 s");
+for (const cmd of ["state", "playpause", "volup"]) {
+  const t = Date.now();
+  console.log(cmd.padEnd(9), await m.command(cmd), Date.now() - t, "ms");
+}
 m.stop(); process.exit(0);
 '
 ```
 
-You should see the track title, the music should pause, and the volume should
-go up one step. `status: "unavailable"` means PowerShell couldn't be started
+You should see:
+- "helper ready after … ms" (a few seconds the first time is normal);
+- the track title (play a Vietnamese song once and check the accents come through);
+- the music pauses, and the volume goes up one step;
+- each action well under 1000 ms.
+
+"did NOT start" or `status: "unavailable"` means PowerShell couldn't start
 or failed (see Troubleshooting).
 
 ## 3. Let the phone reach WSL (once, Windows side)
@@ -102,8 +111,11 @@ It prints the phone URL and a QR code. The URL contains a secret key
 (generated once and saved in `config.json`), so nobody else on the Wi-Fi can
 use it. Keep that URL private. To change the key, delete `config.json` and restart.
 
-In mirrored mode the printed IP is your PC's LAN IP. If it shows a `172.x`
-address instead, mirrored mode isn't on (see step 3).
+The QR code uses the address that looks most like your home network
+(`192.168.x` first). If your PC has several network adapters (VPN, Hyper-V,
+VirtualBox…), the other addresses are listed under the QR code; if the phone
+can't open the URL, try those. If the **only** address is a `172.x` one,
+mirrored mode probably isn't on (see step 3).
 
 ## 5. Set up the phone
 

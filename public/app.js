@@ -1,10 +1,13 @@
 // Dashboard page. Conservative syntax on purpose: older Android browsers.
-import { levelFor, formatRelative, formatWeekly, formatClock } from './format.js';
+import { levelFor, formatClock, resetLabel, usageView } from './format.js';
 
 var KEY = new URLSearchParams(location.search).get('key') || '';
 // The clock uses the phone's own time and timezone (the phone is in Hanoi).
 var TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
+var SILENCE_MS = 60000; // server pings every 25 s; no word for 60 s = cut off
 var state = { usage: null, weather: null, media: null };
+var connected = false;
+var lastHeard = 0;
 
 function $(id) { return document.getElementById(id); }
 function text(id, value) { $(id).textContent = value == null ? '' : value; }
@@ -32,19 +35,19 @@ function setBar(barId, pctId, pct) {
 function renderUsage() {
   var u = state.usage;
   var now = Date.now();
-  var live = u && u.status === 'ok' && (u.fiveHour || u.sevenDay);
-  $('u-live').hidden = !live;
-  $('u-down').hidden = !!live;
+  var view = usageView(u, connected);
+  $('u-live').hidden = !view.live;
+  $('u-down').hidden = view.live;
 
-  if (!live) {
-    text('u-reason', u && u.reason && u.reason !== 'starting' ? u.reason : 'waiting for data…');
-    text('u-last', 'last updated ' + (u && u.updatedAt ? hhmm(u.updatedAt) : 'never'));
+  if (!view.live) {
+    text('u-reason', view.reason);
+    text('u-last', 'last updated ' + (view.updatedAt ? hhmm(view.updatedAt) : 'never'));
     return;
   }
 
   if (u.fiveHour) {
     setBar('u5-bar', 'u5-pct', u.fiveHour.pct);
-    text('u5-reset', 'resets ' + formatRelative(u.fiveHour.resetsAt, now));
+    text('u5-reset', resetLabel('fiveHour', u.fiveHour.resetsAt, now, TZ));
   } else {
     setBar('u5-bar', 'u5-pct', 0);
     text('u5-pct', '—');
@@ -53,8 +56,7 @@ function renderUsage() {
 
   if (u.sevenDay) {
     setBar('u7-bar', 'u7-pct', u.sevenDay.pct);
-    var w = formatWeekly(u.sevenDay.resetsAt, TZ);
-    text('u7-reset', w === 'resetting…' ? w : 'resets ' + w);
+    text('u7-reset', resetLabel('sevenDay', u.sevenDay.resetsAt, now, TZ));
   } else {
     setBar('u7-bar', 'u7-pct', 0);
     text('u7-pct', '—');
@@ -99,9 +101,12 @@ function renderMedia() {
   var m = state.media;
   var buttons = document.querySelectorAll('.buttons button');
   var unavailable = !m || m.status === 'unavailable';
-  for (var i = 0; i < buttons.length; i++) buttons[i].disabled = unavailable;
+  for (var i = 0; i < buttons.length; i++) buttons[i].disabled = unavailable || !connected;
 
-  if (unavailable) {
+  if (!connected) {
+    text('m-title', 'Disconnected from PC');
+    text('m-sub', '');
+  } else if (unavailable) {
     text('m-title', 'PC media unavailable');
     text('m-sub', '');
   } else if (m.status === 'none') {
@@ -126,28 +131,46 @@ function onButton(ev) {
 }
 
 // ---- live updates ----------------------------------------------------------------
+function renderAll() {
+  renderUsage();
+  renderWeather();
+  renderMedia();
+}
+
+function setConnected(value) {
+  if (value) lastHeard = Date.now();
+  if (connected === value) return;
+  connected = value;
+  $('offline').hidden = value;
+  renderAll();
+}
+
 function connect() {
   var es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY));
-  es.onopen = function () { $('offline').hidden = true; };
-  es.onerror = function () { $('offline').hidden = false; }; // EventSource retries by itself
+  es.onerror = function () { setConnected(false); }; // EventSource retries by itself
+  es.addEventListener('ping', function () { setConnected(true); });
   es.onmessage = function (ev) {
     var s = JSON.parse(ev.data);
     state.usage = s.usage;
     state.weather = s.weather;
     state.media = s.media;
-    renderUsage();
-    renderWeather();
-    renderMedia();
+    lastHeard = Date.now();
+    connected = true;
+    $('offline').hidden = true;
+    renderAll();
   };
 }
+
+// A connection can die silently (PC asleep, Wi-Fi drop) without an error event.
+setInterval(function () {
+  if (connected && Date.now() - lastHeard > SILENCE_MS) setConnected(false);
+}, 5000);
 
 var buttons = document.querySelectorAll('.buttons button');
 for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', onButton);
 
 renderClock();
-renderUsage();
-renderWeather();
-renderMedia();
+renderAll();
 setInterval(renderClock, 1000);
 setInterval(renderUsage, 30000); // keeps "resets in 1h 48m" counting down
 connect();

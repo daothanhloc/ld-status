@@ -127,3 +127,54 @@ test('400 on unknown action, 405 on GET', async () => {
   assert.equal((await fetch(`${base}/api/media/shutdown?key=${KEY}`, { method: 'POST' })).status, 400);
   assert.equal((await fetch(`${base}/api/media/next?key=${KEY}`)).status, 405);
 });
+
+// ---- review fixes ----
+import net from 'node:net';
+
+function rawRequest(port, text) {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1', () => sock.write(text));
+    let data = '';
+    sock.on('data', (d) => { data += d; });
+    sock.on('end', () => resolve(data));
+    sock.on('error', () => resolve(data));
+    setTimeout(() => { sock.destroy(); resolve(data); }, 500);
+  });
+}
+
+test('malformed request target → 400 and the server stays up', async () => {
+  const reply = await rawRequest(server.address().port, 'GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+  assert.match(reply, /^HTTP\/1\.1 400/);
+  const res = await fetch(`${base}/?key=${KEY}`);
+  assert.equal(res.status, 200);
+});
+
+test('unavailable command result falls back to the last known media state', async () => {
+  const h = createStateHub();
+  h.set('media', { status: 'playing', title: 'Known', artist: '', app: '' });
+  const s = createServer({
+    config: { key: KEY }, hub: h, publicDir,
+    media: { command: async () => ({ status: 'unavailable', title: '', artist: '', app: '' }) },
+  });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.address().port}/api/media/next?key=${KEY}`, { method: 'POST' });
+    assert.equal((await res.json()).title, 'Known');
+  } finally { s.close(); }
+});
+
+test('stream sends named ping events the page can see', async () => {
+  const s = createServer({ config: { key: KEY }, hub: createStateHub(), media: fakeMedia, publicDir, pingMs: 30 });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const ctrl = new AbortController();
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.address().port}/api/stream?key=${KEY}`, { signal: ctrl.signal });
+    const reader = res.body.getReader();
+    let text = '';
+    const deadline = Date.now() + 1000;
+    while (!text.includes('event: ping') && Date.now() < deadline) {
+      text += new TextDecoder().decode((await reader.read()).value);
+    }
+    assert.match(text, /event: ping\ndata: \d+\n\n/);
+  } finally { ctrl.abort(); s.closeAllConnections(); s.close(); }
+});

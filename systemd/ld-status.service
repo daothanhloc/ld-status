@@ -6,6 +6,8 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=%h/ld-status
+# systemd doesn't give services WSL's /mnt/c/... PATH; add Windows PowerShell.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
 # Replace with the output of `which node` if it isn't /usr/bin/node (e.g. nvm installs).
 ExecStart=/usr/bin/node src/main.js
 Restart=on-failure
