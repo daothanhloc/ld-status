@@ -1,0 +1,153 @@
+// Dashboard page. Conservative syntax on purpose: older Android browsers.
+import { levelFor, formatRelative, formatWeekly, formatClock } from './format.js';
+
+var KEY = new URLSearchParams(location.search).get('key') || '';
+// The clock uses the phone's own time and timezone (the phone is in Hanoi).
+var TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
+var state = { usage: null, weather: null, media: null };
+
+function $(id) { return document.getElementById(id); }
+function text(id, value) { $(id).textContent = value == null ? '' : value; }
+function hhmm(ms) { return formatClock(ms, TZ).time; }
+
+// ---- clock ---------------------------------------------------------------------
+function renderClock() {
+  var c = formatClock(Date.now(), TZ);
+  text('clock', c.time);
+  text('date', c.date);
+}
+
+// ---- usage ---------------------------------------------------------------------
+function setBar(barId, pctId, pct) {
+  var level = levelFor(pct);
+  var bar = $(barId);
+  bar.style.width = pct + '%';
+  bar.className = level === 'ok' ? '' : level;
+  if (pctId) {
+    text(pctId, Math.round(pct) + '%');
+    $(pctId).className = 'pct' + (level === 'ok' ? '' : ' ' + level);
+  }
+}
+
+function renderUsage() {
+  var u = state.usage;
+  var now = Date.now();
+  var live = u && u.status === 'ok' && (u.fiveHour || u.sevenDay);
+  $('u-live').hidden = !live;
+  $('u-down').hidden = !!live;
+
+  if (!live) {
+    text('u-reason', u && u.reason && u.reason !== 'starting' ? u.reason : 'waiting for data…');
+    text('u-last', 'last updated ' + (u && u.updatedAt ? hhmm(u.updatedAt) : 'never'));
+    return;
+  }
+
+  if (u.fiveHour) {
+    setBar('u5-bar', 'u5-pct', u.fiveHour.pct);
+    text('u5-reset', 'resets ' + formatRelative(u.fiveHour.resetsAt, now));
+  } else {
+    setBar('u5-bar', 'u5-pct', 0);
+    text('u5-pct', '—');
+    text('u5-reset', '');
+  }
+
+  if (u.sevenDay) {
+    setBar('u7-bar', 'u7-pct', u.sevenDay.pct);
+    var w = formatWeekly(u.sevenDay.resetsAt, TZ);
+    text('u7-reset', w === 'resetting…' ? w : 'resets ' + w);
+  } else {
+    setBar('u7-bar', 'u7-pct', 0);
+    text('u7-pct', '—');
+    text('u7-reset', '');
+  }
+
+  $('um-row').hidden = !u.modelWeekly;
+  if (u.modelWeekly) {
+    text('um-label', u.modelWeekly.label);
+    text('um-pct', Math.round(u.modelWeekly.pct) + '%');
+    setBar('um-bar', null, u.modelWeekly.pct);
+  }
+
+  // The status-line source only updates while Claude Code runs: say how old it is.
+  text('u-updated', u.source === 'statusline' ? 'last updated ' + hhmm(u.updatedAt) : '');
+}
+
+// ---- weather -------------------------------------------------------------------
+function renderWeather() {
+  var w = state.weather;
+  var box = $('weather');
+  if (!w || w.temp == null) {
+    text('w-emoji', '');
+    text('w-temp', '—');
+    text('w-detail', 'weather offline');
+    box.className = 'weather stale';
+    return;
+  }
+  text('w-emoji', w.emoji);
+  text('w-temp', w.temp + '°');
+  var parts = [];
+  if (w.status !== 'ok') parts.push('weather offline');
+  parts.push(w.label);
+  if (w.rainAt) parts.push('rain at ' + w.rainAt);
+  parts.push(w.max + '° / ' + w.min + '°');
+  text('w-detail', parts.join(' · '));
+  box.className = w.status === 'ok' ? 'weather' : 'weather stale';
+}
+
+// ---- music ---------------------------------------------------------------------
+function renderMedia() {
+  var m = state.media;
+  var buttons = document.querySelectorAll('.buttons button');
+  var unavailable = !m || m.status === 'unavailable';
+  for (var i = 0; i < buttons.length; i++) buttons[i].disabled = unavailable;
+
+  if (unavailable) {
+    text('m-title', 'PC media unavailable');
+    text('m-sub', '');
+  } else if (m.status === 'none') {
+    text('m-title', 'Nothing playing');
+    text('m-sub', '');
+  } else {
+    text('m-title', m.title || 'Unknown track');
+    text('m-sub', [m.artist, m.app].filter(Boolean).join(' · '));
+  }
+  text('m-play', m && m.status === 'playing' ? '⏸' : '▶');
+}
+
+function onButton(ev) {
+  var btn = ev.currentTarget;
+  var action = btn.getAttribute('data-action');
+  btn.classList.add('pressed');
+  setTimeout(function () { btn.classList.remove('pressed'); }, 150);
+  fetch('/api/media/' + action + '?key=' + encodeURIComponent(KEY), { method: 'POST' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (m) { if (m) { state.media = m; renderMedia(); } })
+    .catch(function () {});
+}
+
+// ---- live updates ----------------------------------------------------------------
+function connect() {
+  var es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY));
+  es.onopen = function () { $('offline').hidden = true; };
+  es.onerror = function () { $('offline').hidden = false; }; // EventSource retries by itself
+  es.onmessage = function (ev) {
+    var s = JSON.parse(ev.data);
+    state.usage = s.usage;
+    state.weather = s.weather;
+    state.media = s.media;
+    renderUsage();
+    renderWeather();
+    renderMedia();
+  };
+}
+
+var buttons = document.querySelectorAll('.buttons button');
+for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', onButton);
+
+renderClock();
+renderUsage();
+renderWeather();
+renderMedia();
+setInterval(renderClock, 1000);
+setInterval(renderUsage, 30000); // keeps "resets in 1h 48m" counting down
+connect();

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>ld-status</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="grid">
+    <section class="tile left">
+      <div id="clock" class="clock">--:--</div>
+      <div id="date" class="date"></div>
+      <div id="weather" class="weather">
+        <span id="w-emoji"></span>
+        <span id="w-temp" class="w-temp">—</span>
+        <span id="w-city" class="muted">Hanoi</span>
+        <div id="w-detail" class="muted small"></div>
+      </div>
+    </section>
+
+    <section class="tile right" id="usage">
+      <div id="u-live">
+        <div class="row">
+          <span class="label">Claude · 5-hour</span>
+          <span id="u5-pct" class="pct"></span>
+        </div>
+        <div class="bar"><i id="u5-bar"></i></div>
+        <div id="u5-reset" class="muted small"></div>
+
+        <div class="row gap">
+          <span class="label">Weekly</span>
+          <span id="u7-pct" class="pct"></span>
+        </div>
+        <div class="bar"><i id="u7-bar"></i></div>
+        <div id="u7-reset" class="muted small"></div>
+
+        <div id="um-row" class="model" hidden>
+          <span id="um-label"></span> <span id="um-pct"></span>
+          <div class="bar thin"><i id="um-bar"></i></div>
+        </div>
+        <div id="u-updated" class="muted tiny"></div>
+      </div>
+      <div id="u-down" class="down" hidden>
+        <div class="label">Claude usage</div>
+        <div class="down-title">usage unavailable</div>
+        <div id="u-reason" class="muted small"></div>
+        <div id="u-last" class="muted small"></div>
+      </div>
+    </section>
+
+    <section class="tile music">
+      <div class="track">
+        <div id="m-title" class="m-title">—</div>
+        <div id="m-sub" class="muted small"></div>
+      </div>
+      <div class="buttons">
+        <button data-action="prev" aria-label="Previous">⏮</button>
+        <button data-action="playpause" class="play" aria-label="Play or pause" id="m-play">⏯</button>
+        <button data-action="next" aria-label="Next">⏭</button>
+        <button data-action="voldown" aria-label="Volume down" class="vol">🔈<b>−</b></button>
+        <button data-action="volup" aria-label="Volume up" class="vol">🔈<b>+</b></button>
+      </div>
+    </section>
+  </main>
+  <div id="offline" class="offline" hidden title="Disconnected from PC">offline</div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
