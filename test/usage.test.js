@@ -134,7 +134,7 @@ test('backs off to 300s after 3 failures and back to 60s on success', async () =
   });
   const delays = [];
   for (let i = 0; i < 4; i++) { await poller.pollOnce(); delays.push(poller.nextDelayMs()); }
-  assert.deepEqual(delays, [60e3, 60e3, 300e3, 60e3]);
+  assert.deepEqual(delays, [300e3, 300e3, 900e3, 300e3]);
 });
 
 test('never writes credentials', async () => {

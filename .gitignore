@@ -3,3 +3,4 @@ config.json
 .superpowers/
 usage-statusline.json
 .gstack/
+.env

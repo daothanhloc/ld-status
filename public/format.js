@@ -12,6 +12,7 @@ export function formatRelative(resetsAtMs, nowMs) {
   var mins = Math.ceil((resetsAtMs - nowMs) / 60000);
   var h = Math.floor(mins / 60);
   var m = mins % 60;
+  if (h >= 24) return 'in ' + Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
   return h > 0 ? 'in ' + h + 'h ' + m + 'm' : 'in ' + m + 'm';
 }
 
@@ -49,7 +50,7 @@ export function resetLabel(kind, resetsAtMs, nowMs, tz) {
   if (resetsAtMs <= nowMs) return 'resetting…';
   return kind === 'fiveHour'
     ? 'resets ' + formatRelative(resetsAtMs, nowMs)
-    : 'resets ' + formatWeekly(resetsAtMs, tz);
+    : 'resets ' + formatRelative(resetsAtMs, nowMs) + ' · ' + formatWeekly(resetsAtMs, tz);
 }
 
 // Whether the usage numbers may be shown as live. Stale numbers never are:

@@ -10,8 +10,8 @@
 import { readFileSync } from 'node:fs';
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
-const NORMAL_MS = 60e3;
-const BACKOFF_MS = 300e3;
+const NORMAL_MS = 300e3; // the endpoint is undocumented and rate-limits (429) quickly
+const BACKOFF_MS = 900e3;
 const BACKOFF_AFTER = 3;
 const MODEL_KEY = /^seven_day_(opus|sonnet|haiku|fable)$/;
 

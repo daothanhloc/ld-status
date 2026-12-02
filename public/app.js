@@ -21,11 +21,14 @@ function renderClock() {
 }
 
 // ---- usage ---------------------------------------------------------------------
-function setBar(barId, pctId, pct) {
+// Rings use pathLength="100", so the dash length is the percentage.
+function setBar(ringId, pctId, pct) {
   var level = levelFor(pct);
-  var bar = $(barId);
-  bar.style.width = pct + '%';
-  bar.className = level === 'ok' ? '' : level;
+  var ring = $(ringId);
+  var base = ring.getAttribute('class').split(' ').slice(0, 2).join(' ');
+  ring.style.strokeDasharray = Math.min(Math.max(pct, 0), 100) + ' 100';
+  // A round cap would draw a dot at 0%. Rings keep their colour; the number shows the level.
+  ring.setAttribute('class', base + (pct <= 0 ? ' empty' : ''));
   if (pctId) {
     text(pctId, Math.round(pct) + '%');
     $(pctId).className = 'pct' + (level === 'ok' ? '' : ' ' + level);
@@ -46,28 +49,32 @@ function renderUsage() {
   }
 
   if (u.fiveHour) {
-    setBar('u5-bar', 'u5-pct', u.fiveHour.pct);
+    setBar('u5-ring', 'u5-pct', u.fiveHour.pct);
     text('u5-reset', resetLabel('fiveHour', u.fiveHour.resetsAt, now, TZ));
   } else {
-    setBar('u5-bar', 'u5-pct', 0);
+    setBar('u5-ring', 'u5-pct', 0);
     text('u5-pct', '—');
     text('u5-reset', '');
   }
 
   if (u.sevenDay) {
-    setBar('u7-bar', 'u7-pct', u.sevenDay.pct);
+    setBar('u7-ring', 'u7-pct', u.sevenDay.pct);
     text('u7-reset', resetLabel('sevenDay', u.sevenDay.resetsAt, now, TZ));
   } else {
-    setBar('u7-bar', 'u7-pct', 0);
+    setBar('u7-ring', 'u7-pct', 0);
     text('u7-pct', '—');
     text('u7-reset', '');
   }
 
   $('um-row').hidden = !u.modelWeekly;
+  $('um-track').setAttribute('class', 'track model' + (u.modelWeekly ? '' : ' off'));
   if (u.modelWeekly) {
     text('um-label', u.modelWeekly.label);
     text('um-pct', Math.round(u.modelWeekly.pct) + '%');
-    setBar('um-bar', null, u.modelWeekly.pct);
+    setBar('um-ring', 'um-pct', u.modelWeekly.pct);
+    text('um-reset', resetLabel('sevenDay', u.modelWeekly.resetsAt, now, TZ));
+  } else {
+    $('um-ring').setAttribute('class', 'ring model off');
   }
 
   // The status-line source only updates while Claude Code runs: say how old it is.
@@ -116,7 +123,7 @@ function renderMedia() {
     text('m-title', m.title || 'Unknown track');
     text('m-sub', [m.artist, m.app].filter(Boolean).join(' · '));
   }
-  text('m-play', m && m.status === 'playing' ? '⏸' : '▶');
+  $('m-play').className = 'play' + (m && m.status === 'playing' ? ' playing' : '');
 }
 
 function onButton(ev) {
@@ -168,6 +175,25 @@ setInterval(function () {
 
 var buttons = document.querySelectorAll('.buttons button');
 for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', onButton);
+
+// ---- full screen -----------------------------------------------------------------
+var root = document.documentElement;
+var requestFs = root.requestFullscreen || root.webkitRequestFullscreen;
+var exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+
+function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function syncFs() { $('fs').className = 'fs' + (isFullscreen() ? ' on' : ''); }
+
+// Hidden where the browser can't do it (e.g. iPhone Safari).
+if (requestFs) {
+  $('fs').hidden = false;
+  $('fs').addEventListener('click', function () {
+    var p = isFullscreen() ? exitFs.call(document) : requestFs.call(root, { navigationUI: 'hide' });
+    if (p && p.catch) p.catch(function () {});
+  });
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+}
 
 renderClock();
 renderAll();
