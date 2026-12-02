@@ -123,7 +123,7 @@ test('expired login reported as reason without calling the API', async () => {
   assert.equal(s.reason, 'login expired — open Claude Code');
 });
 
-test('backs off to 300s after 3 failures and back to 60s on success', async () => {
+test('backs off to 900s after 3 failures and back to 300s on success', async () => {
   const credentialsPath = credFile({ accessToken: 'tok', expiresAt: NOW + 3600e3 });
   const responses = [500, 500, 500, 200].map((s) => jsonResponse(s, fixture));
   const poller = createUsagePoller({
@@ -134,7 +134,7 @@ test('backs off to 300s after 3 failures and back to 60s on success', async () =
   });
   const delays = [];
   for (let i = 0; i < 4; i++) { await poller.pollOnce(); delays.push(poller.nextDelayMs()); }
-  assert.deepEqual(delays, [60e3, 60e3, 300e3, 60e3]);
+  assert.deepEqual(delays, [300e3, 300e3, 900e3, 300e3]);
 });
 
 test('never writes credentials', async () => {
@@ -163,4 +163,43 @@ test('200 reply with no recognised windows is an error, not ok', async () => {
   const s = await poller.pollOnce();
   assert.equal(s.status, 'unavailable');
   assert.equal(s.reason, 'unexpected response');
+});
+
+test('expired login: rechecks every minute without backing off, then one API call when valid', async () => {
+  const credentialsPath = credFile({ accessToken: 'tok', expiresAt: NOW - 1 });
+  let calls = 0;
+  const poller = createUsagePoller({
+    config: { credentialsPath },
+    fetchFn: async () => { calls++; return jsonResponse(200, fixture); },
+    now: () => NOW,
+    onUpdate: () => {},
+  });
+  const delays = [];
+  for (let i = 0; i < 5; i++) { await poller.pollOnce(); delays.push(poller.nextDelayMs()); }
+  assert.deepEqual(delays, [60e3, 60e3, 60e3, 60e3, 60e3]);
+  assert.equal(calls, 0);
+
+  writeFileSync(credentialsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: NOW + 3600e3 } }));
+  const s = await poller.pollOnce();
+  assert.equal(s.status, 'ok');
+  assert.equal(calls, 1);
+  assert.equal(poller.nextDelayMs(), 300e3);
+});
+
+test('expired login does not reset backoff earned from API errors', async () => {
+  const credentialsPath = credFile({ accessToken: 'tok', expiresAt: NOW + 3600e3 });
+  const poller = createUsagePoller({
+    config: { credentialsPath },
+    fetchFn: async () => jsonResponse(429, {}),
+    now: () => NOW,
+    onUpdate: () => {},
+  });
+  for (let i = 0; i < 3; i++) await poller.pollOnce();
+  assert.equal(poller.nextDelayMs(), 900e3);
+  writeFileSync(credentialsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: NOW - 1 } }));
+  await poller.pollOnce();
+  assert.equal(poller.nextDelayMs(), 60e3);
+  writeFileSync(credentialsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: NOW + 3600e3 } }));
+  await poller.pollOnce();
+  assert.equal(poller.nextDelayMs(), 900e3);
 });

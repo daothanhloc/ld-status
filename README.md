@@ -168,9 +168,37 @@ echo 'pgrep -f "node src/main.js" >/dev/null || (cd ~/ld-status && nohup npm sta
 
 That starts it the first time you open a WSL terminal.
 
+## 7. Public access (Cloudflare Tunnel in Docker, optional)
+
+Lets the phone open the dashboard from anywhere over HTTPS, at a fixed address on a domain you have on Cloudflare.
+The app stays in WSL (step 6), because containers can't start Windows PowerShell for the music controls.
+Only the tunnel runs in Docker (Docker Desktop with WSL integration).
+
+1. Once, create the tunnel and its address (use your own domain):
+
+   ```bash
+   cloudflared tunnel login                     # pick the domain in the browser
+   cloudflared tunnel create ld-status          # prints the tunnel ID
+   cloudflared tunnel route dns ld-status status.example.com
+   echo "TUNNEL_ID=<the tunnel ID>" > .env
+   ```
+
+2. Start it (it restarts by itself whenever Docker Desktop runs):
+
+   ```bash
+   docker compose up -d
+   docker compose logs -f tunnel                # want "Registered tunnel connection"
+   ```
+
+3. On the phone, open `https://status.example.com/?key=<key from config.json>`.
+
+Anyone with that URL can use the dashboard, and Cloudflare sees the URL including the key.
+If it leaks, delete `config.json` and restart the app to get a new key.
+Don't use a `trycloudflare.com` quick tunnel: it doesn't pass the live updates (Server-Sent Events) the page needs.
+
 ## Usage panel
 
-- Usage refreshes every minute (every 5 minutes after repeated errors).
+- Usage refreshes every 5 minutes (every 15 minutes after repeated errors), because the endpoint rate-limits frequent calls.
 - **"login expired — open Claude Code"**: the login token only refreshes while
   Claude Code is in use. After hours without it (e.g. overnight), open Claude
   Code once and the panel comes back within a minute. The dashboard never

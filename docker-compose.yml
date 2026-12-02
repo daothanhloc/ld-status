@@ -1,0 +1,16 @@
+# Cloudflare Tunnel for public access. The app itself runs in WSL (systemd), not
+# here: containers can't start Windows PowerShell, which the music controls need.
+# Setup: README "7. Public access (Cloudflare Tunnel in Docker)".
+services:
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.1
+    restart: unless-stopped
+    # The credentials file is readable only by its owner.
+    user: "${UID:-1000}:${GID:-1000}"
+    command: >-
+      tunnel --no-autoupdate --url http://host.docker.internal:8787
+      run --credentials-file /etc/cloudflared/creds.json ${TUNNEL_ID:?set TUNNEL_ID in .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${HOME}/.cloudflared/${TUNNEL_ID}.json:/etc/cloudflared/creds.json:ro

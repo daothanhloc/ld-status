@@ -3,45 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d12">
+  <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
   <title>ld-status</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200..700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="grid">
     <section class="tile left">
+      <button id="fs" class="fs" aria-label="Toggle full screen" hidden>
+        <svg class="i-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        <svg class="i-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+      </button>
       <div id="clock" class="clock">--:--</div>
       <div id="date" class="date"></div>
       <div id="weather" class="weather">
-        <span id="w-emoji"></span>
-        <span id="w-temp" class="w-temp">—</span>
-        <span id="w-city" class="muted">Hanoi</span>
-        <div id="w-detail" class="muted small"></div>
+        <span id="w-emoji" class="w-emoji"></span>
+        <div class="w-text">
+          <div><span id="w-temp" class="w-temp">—</span><span id="w-city" class="w-city">Hanoi</span></div>
+          <div id="w-detail" class="muted small"></div>
+        </div>
       </div>
     </section>
 
     <section class="tile right" id="usage">
-      <div id="u-live">
-        <div class="row">
-          <span class="label">Claude · 5-hour</span>
-          <span id="u5-pct" class="pct"></span>
+      <div id="u-live" class="usage-live">
+        <svg class="rings" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="track five" cx="60" cy="60" r="52"/>
+          <circle id="u5-ring" class="ring five" cx="60" cy="60" r="52" pathLength="100"/>
+          <circle class="track week" cx="60" cy="60" r="38"/>
+          <circle id="u7-ring" class="ring week" cx="60" cy="60" r="38" pathLength="100"/>
+          <circle id="um-track" class="track model off" cx="60" cy="60" r="24"/>
+          <circle id="um-ring" class="ring model off" cx="60" cy="60" r="24" pathLength="100"/>
+        </svg>
+        <div class="legend">
+          <div class="label">Claude</div>
+          <div class="stat">
+            <div class="stat-head"><i class="dot five"></i>5-hour<span id="u5-pct" class="pct"></span></div>
+            <div id="u5-reset" class="muted small"></div>
+          </div>
+          <div class="stat">
+            <div class="stat-head"><i class="dot week"></i>Weekly<span id="u7-pct" class="pct"></span></div>
+            <div id="u7-reset" class="muted small"></div>
+          </div>
+          <div id="um-row" class="stat" hidden>
+            <div class="stat-head"><i class="dot model"></i><span id="um-label"></span><span id="um-pct" class="pct"></span></div>
+            <div id="um-reset" class="muted small"></div>
+          </div>
+          <div id="u-updated" class="muted tiny"></div>
         </div>
-        <div class="bar"><i id="u5-bar"></i></div>
-        <div id="u5-reset" class="muted small"></div>
-
-        <div class="row gap">
-          <span class="label">Weekly</span>
-          <span id="u7-pct" class="pct"></span>
-        </div>
-        <div class="bar"><i id="u7-bar"></i></div>
-        <div id="u7-reset" class="muted small"></div>
-
-        <div id="um-row" class="model" hidden>
-          <span id="um-label"></span> <span id="um-pct"></span>
-          <div class="bar thin"><i id="um-bar"></i></div>
-        </div>
-        <div id="u-updated" class="muted tiny"></div>
       </div>
       <div id="u-down" class="down" hidden>
         <div class="label">Claude usage</div>
@@ -52,16 +65,27 @@
     </section>
 
     <section class="tile music">
-      <div class="track">
+      <div class="track-info">
         <div id="m-title" class="m-title">—</div>
         <div id="m-sub" class="muted small"></div>
       </div>
       <div class="buttons">
-        <button data-action="prev" aria-label="Previous">⏮</button>
-        <button data-action="playpause" class="play" aria-label="Play or pause" id="m-play">⏯</button>
-        <button data-action="next" aria-label="Next">⏭</button>
-        <button data-action="voldown" aria-label="Volume down" class="vol">🔈<b>−</b></button>
-        <button data-action="volup" aria-label="Volume up" class="vol">🔈<b>+</b></button>
+        <button data-action="voldown" aria-label="Volume down" class="vol">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M3 9.5h3.2L10.5 6v12l-4.3-3.5H3z"/><path d="M14.5 12h6"/></svg>
+        </button>
+        <button data-action="prev" aria-label="Previous" class="skip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M11.5 6.5v11L3.5 12zM20.5 6.5v11l-8-5.5z"/></svg>
+        </button>
+        <button data-action="playpause" class="play" aria-label="Play or pause" id="m-play">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.1-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="6" y="5" width="4.2" height="14" rx="1.2"/><rect class="fill" x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>
+        </button>
+        <button data-action="next" aria-label="Next" class="skip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12.5 6.5v11l8-5.5zM3.5 6.5v11l8-5.5z"/></svg>
+        </button>
+        <button data-action="volup" aria-label="Volume up" class="vol">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M3 9.5h3.2L10.5 6v12l-4.3-3.5H3z"/><path d="M14.5 12h6M17.5 9v6"/></svg>
+        </button>
       </div>
     </section>
   </main>

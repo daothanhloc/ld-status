@@ -16,6 +16,8 @@ test('relative', () => {
   assert.equal(formatRelative(now + 108 * 60e3, now), 'in 1h 48m');
   assert.equal(formatRelative(now + 12 * 60e3, now), 'in 12m');
   assert.equal(formatRelative(now + 30e3, now), 'in 1m');
+  assert.equal(formatRelative(now + 24 * 3600e3, now), 'in 1d 0h');
+  assert.equal(formatRelative(now + (67 * 60 + 30) * 60e3, now), 'in 2d 19h');
 });
 
 test('past reset', () => {
@@ -48,7 +50,7 @@ test('resetLabel five-hour', () => {
 
 test('resetLabel weekly, including a reset already in the past', () => {
   const now = Date.UTC(2026, 11, 1, 7, 0);
-  assert.equal(resetLabel('sevenDay', Date.UTC(2026, 11, 4, 2, 0), now, TZ), 'resets Fri 09:00');
+  assert.equal(resetLabel('sevenDay', Date.UTC(2026, 11, 4, 2, 0), now, TZ), 'resets in 2d 19h · Fri 09:00');
   assert.equal(resetLabel('sevenDay', now - 60e3, now, TZ), 'resetting…');
   assert.equal(resetLabel('sevenDay', null, now, TZ), '');
 });

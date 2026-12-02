@@ -5,9 +5,13 @@ var KEY = new URLSearchParams(location.search).get('key') || '';
 // The clock uses the phone's own time and timezone (the phone is in Hanoi).
 var TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
 var SILENCE_MS = 60000; // server pings every 25 s; no word for 60 s = cut off
+var RETRY_MS = 10000; // while cut off, try a new connection this often
+var ERROR_RETRY_MS = 3000; // after an HTTP error; short, but no tight loop while it keeps failing
 var state = { usage: null, weather: null, media: null };
 var connected = false;
 var lastHeard = 0;
+var lastAttempt = 0;
+var es = null;
 
 function $(id) { return document.getElementById(id); }
 function text(id, value) { $(id).textContent = value == null ? '' : value; }
@@ -21,11 +25,14 @@ function renderClock() {
 }
 
 // ---- usage ---------------------------------------------------------------------
-function setBar(barId, pctId, pct) {
+// Rings use pathLength="100", so the dash length is the percentage.
+function setBar(ringId, pctId, pct) {
   var level = levelFor(pct);
-  var bar = $(barId);
-  bar.style.width = pct + '%';
-  bar.className = level === 'ok' ? '' : level;
+  var ring = $(ringId);
+  var base = ring.getAttribute('class').split(' ').slice(0, 2).join(' ');
+  ring.style.strokeDasharray = Math.min(Math.max(pct, 0), 100) + ' 100';
+  // A round cap would draw a dot at 0%. Rings keep their colour; the number shows the level.
+  ring.setAttribute('class', base + (pct <= 0 ? ' empty' : ''));
   if (pctId) {
     text(pctId, Math.round(pct) + '%');
     $(pctId).className = 'pct' + (level === 'ok' ? '' : ' ' + level);
@@ -46,28 +53,32 @@ function renderUsage() {
   }
 
   if (u.fiveHour) {
-    setBar('u5-bar', 'u5-pct', u.fiveHour.pct);
+    setBar('u5-ring', 'u5-pct', u.fiveHour.pct);
     text('u5-reset', resetLabel('fiveHour', u.fiveHour.resetsAt, now, TZ));
   } else {
-    setBar('u5-bar', 'u5-pct', 0);
+    setBar('u5-ring', 'u5-pct', 0);
     text('u5-pct', '—');
     text('u5-reset', '');
   }
 
   if (u.sevenDay) {
-    setBar('u7-bar', 'u7-pct', u.sevenDay.pct);
+    setBar('u7-ring', 'u7-pct', u.sevenDay.pct);
     text('u7-reset', resetLabel('sevenDay', u.sevenDay.resetsAt, now, TZ));
   } else {
-    setBar('u7-bar', 'u7-pct', 0);
+    setBar('u7-ring', 'u7-pct', 0);
     text('u7-pct', '—');
     text('u7-reset', '');
   }
 
   $('um-row').hidden = !u.modelWeekly;
+  $('um-track').setAttribute('class', 'track model' + (u.modelWeekly ? '' : ' off'));
   if (u.modelWeekly) {
     text('um-label', u.modelWeekly.label);
     text('um-pct', Math.round(u.modelWeekly.pct) + '%');
-    setBar('um-bar', null, u.modelWeekly.pct);
+    setBar('um-ring', 'um-pct', u.modelWeekly.pct);
+    text('um-reset', resetLabel('sevenDay', u.modelWeekly.resetsAt, now, TZ));
+  } else {
+    $('um-ring').setAttribute('class', 'ring model off');
   }
 
   // The status-line source only updates while Claude Code runs: say how old it is.
@@ -116,7 +127,7 @@ function renderMedia() {
     text('m-title', m.title || 'Unknown track');
     text('m-sub', [m.artist, m.app].filter(Boolean).join(' · '));
   }
-  text('m-play', m && m.status === 'playing' ? '⏸' : '▶');
+  $('m-play').className = 'play' + (m && m.status === 'playing' ? ' playing' : '');
 }
 
 function onButton(ev) {
@@ -146,8 +157,17 @@ function setConnected(value) {
 }
 
 function connect() {
-  var es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY));
-  es.onerror = function () { setConnected(false); }; // EventSource retries by itself
+  if (es) es.close();
+  lastAttempt = Date.now();
+  es = new EventSource('/api/stream?key=' + encodeURIComponent(KEY));
+  var source = es;
+  es.onerror = function () {
+    setConnected(false);
+    // Network errors: EventSource retries by itself. HTTP errors (the tunnel's
+    // 502 while the app is down) close it for good, so retry ourselves.
+    if (source.readyState !== EventSource.CLOSED) return;
+    setTimeout(function () { if (source === es) connect(); }, ERROR_RETRY_MS);
+  };
   es.addEventListener('ping', function () { setConnected(true); });
   es.onmessage = function (ev) {
     var s = JSON.parse(ev.data);
@@ -161,13 +181,36 @@ function connect() {
   };
 }
 
-// A connection can die silently (PC asleep, Wi-Fi drop) without an error event.
+// A connection can die silently (PC asleep, Wi-Fi drop) without an error event,
+// and then it never comes back by itself, so open a fresh one.
 setInterval(function () {
-  if (connected && Date.now() - lastHeard > SILENCE_MS) setConnected(false);
+  var now = Date.now();
+  if (now - lastHeard <= SILENCE_MS) return;
+  setConnected(false);
+  if (now - lastAttempt >= RETRY_MS) connect();
 }, 5000);
 
 var buttons = document.querySelectorAll('.buttons button');
 for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener('click', onButton);
+
+// ---- full screen -----------------------------------------------------------------
+var root = document.documentElement;
+var requestFs = root.requestFullscreen || root.webkitRequestFullscreen;
+var exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+
+function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function syncFs() { $('fs').className = 'fs' + (isFullscreen() ? ' on' : ''); }
+
+// Hidden where the browser can't do it (e.g. iPhone Safari).
+if (requestFs) {
+  $('fs').hidden = false;
+  $('fs').addEventListener('click', function () {
+    var p = isFullscreen() ? exitFs.call(document) : requestFs.call(root, { navigationUI: 'hide' });
+    if (p && p.catch) p.catch(function () {});
+  });
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+}
 
 renderClock();
 renderAll();

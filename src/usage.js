@@ -10,9 +10,12 @@
 import { readFileSync } from 'node:fs';
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
-const NORMAL_MS = 60e3;
-const BACKOFF_MS = 300e3;
+const NORMAL_MS = 300e3; // the endpoint is undocumented and rate-limits (429) quickly
+const BACKOFF_MS = 900e3;
 const BACKOFF_AFTER = 3;
+// A missing or expired login is read from a local file, not the API, so it is
+// rechecked often and never backs off: the panel returns soon after Claude Code refreshes it.
+const LOCAL_RETRY_MS = 60e3;
 const MODEL_KEY = /^seven_day_(opus|sonnet|haiku|fable)$/;
 
 function toWindow(raw) {
@@ -62,12 +65,13 @@ export function createUsagePoller({
 }) {
   let last = { status: 'unavailable', fiveHour: null, sevenDay: null, modelWeekly: null,
     source: 'api', updatedAt: null, reason: 'starting' };
-  let failures = 0;
+  let failures = 0; // API failures in a row; local token errors leave it alone
+  let localError = false;
   let timer = null;
 
   async function fromApi() {
     const tok = readToken(config.credentialsPath, now());
-    if (tok.error) return { error: tok.error };
+    if (tok.error) return { error: tok.error, local: true };
     let res;
     try {
       res = await fetchFn(USAGE_URL, {
@@ -102,13 +106,16 @@ export function createUsagePoller({
       const sl = readStatusline(config.statuslineFile, now());
       next = sl && sl.status === 'ok' ? sl : { ...last, status: 'unavailable', reason: api.error };
     }
-    failures = next.status === 'ok' ? 0 : failures + 1;
+    localError = next.status !== 'ok' && !!api.local;
+    if (next.status === 'ok') failures = 0;
+    else if (!localError) failures++;
     last = next;
     onUpdate(next);
     return next;
   }
 
   function nextDelayMs() {
+    if (localError) return LOCAL_RETRY_MS;
     return failures >= BACKOFF_AFTER ? BACKOFF_MS : NORMAL_MS;
   }
 
