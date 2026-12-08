@@ -63,3 +63,29 @@ export function usageView(usage, connected) {
   if (!connected) return { live: false, reason: 'disconnected from PC', updatedAt: usage.updatedAt };
   return { live: true };
 }
+
+// ---- todo board ----
+
+// Priority for a card dropped between `above` (higher) and `below` (lower) cards; either may be missing.
+// null when the column is empty: the card keeps its priority.
+export function dropPriority(above, below) {
+  if (above && below) return (above.priority + below.priority) / 2;
+  if (below) return below.priority + 1;
+  if (above) return above.priority - 1;
+  return null;
+}
+
+// "overdue", "today", "tomorrow" or "10/12" for a due time (ISO string), in the phone's time zone.
+export function dueLabel(dueIso, nowMs, tz) {
+  if (!dueIso) return null;
+  var due = Date.parse(dueIso);
+  if (isNaN(due)) return null;
+  if (due < nowMs) return { text: 'overdue', late: true };
+  var day = function (ms) { var p = parts(ms, tz, { year: 'numeric', month: '2-digit', day: '2-digit' }); return p.year + p.month + p.day; };
+  if (day(due) === day(nowMs)) return { text: 'today', late: false };
+  if (day(due) === day(nowMs + 864e5)) return { text: 'tomorrow', late: false };
+  var p = parts(due, tz, { day: 'numeric', month: 'numeric' });
+  return { text: p.day + '/' + p.month, late: false };
+}
+
+export var SOURCE_LABELS = { jira: 'Jira', slack: 'Slack', gmail: 'Mail', chat: 'Chat', hermes: 'Chat' };

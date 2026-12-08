@@ -16,8 +16,11 @@ const fakeMedia = {
   async command(action) { calls.push(action); return { status: 'playing', title: 'T', artist: 'A', app: 'Spotify' }; },
 };
 
+const moves = [];
+const fakeBoard = { async move(id, body) { moves.push([id, body]); return id === 404 ? 404 : 200; } };
+
 const hub = createStateHub();
-const server = createServer({ config: { key: KEY }, hub, media: fakeMedia, publicDir });
+const server = createServer({ config: { key: KEY }, hub, media: fakeMedia, board: fakeBoard, publicDir });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 after(() => { server.closeAllConnections(); server.close(); });
@@ -54,7 +57,7 @@ async function sse(path) {
 
 test('hub snapshot has all parts and serverTime', () => {
   const s = createStateHub().snapshot();
-  assert.deepEqual(Object.keys(s).sort(), ['media', 'serverTime', 'usage', 'weather']);
+  assert.deepEqual(Object.keys(s).sort(), ['board', 'media', 'serverTime', 'usage', 'weather']);
 });
 
 test('hub notifies only on change', () => {
@@ -102,7 +105,7 @@ test('snapshot on connect', async () => {
   assert.match(s.res.headers.get('content-type'), /text\/event-stream/);
   const first = await s.next();
   s.close();
-  assert.deepEqual(Object.keys(first).sort(), ['media', 'serverTime', 'usage', 'weather']);
+  assert.deepEqual(Object.keys(first).sort(), ['board', 'media', 'serverTime', 'usage', 'weather']);
 });
 
 test('pushes on change, not when unchanged', async () => {
@@ -177,4 +180,17 @@ test('stream sends named ping events the page can see', async () => {
     }
     assert.match(text, /event: ping\ndata: \d+\n\n/);
   } finally { ctrl.abort(); s.closeAllConnections(); s.close(); }
+});
+
+test('board moves need the key, a valid body, and report DauBap failures', async () => {
+  const post = (path, body) => fetch(base + path, { method: 'POST', body });
+  assert.equal((await post('/api/board/7', '{"stage":"done"}')).status, 403);
+  const ok = await post(`/api/board/7?key=${KEY}`, '{"stage":"doing","priority":71}');
+  assert.equal(ok.status, 200);
+  assert.deepEqual(moves.at(-1), [7, { stage: 'doing', priority: 71 }]);
+  assert.equal((await post(`/api/board/7?key=${KEY}`, '{"stage":"nope"}')).status, 400);
+  assert.equal((await post(`/api/board/7?key=${KEY}`, 'not json')).status, 400);
+  assert.equal((await post(`/api/board/7?key=${KEY}`, 'x'.repeat(5000))).status, 400);
+  assert.equal((await post(`/api/board/404?key=${KEY}`, '{"stage":"done"}')).status, 502);
+  assert.equal((await fetch(`${base}/api/board/7?key=${KEY}`)).status, 405);
 });

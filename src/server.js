@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { keyMatches } from './config.js';
+import { cleanMove } from './board.js';
 
 const ACTIONS = new Set(['prev', 'playpause', 'next', 'voldown', 'volup']);
 const TYPES = {
@@ -14,6 +15,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
 };
 const PING_MS = 25e3;
+const MAX_BODY = 4096;
 
 function send(res, status, body = '', type = 'text/plain; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -32,7 +34,22 @@ async function serveFile(res, publicDir, relPath) {
   }
 }
 
-export function createServer({ config, hub, media, publicDir, pingMs = PING_MS }) {
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) return undefined;
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+export function createServer({ config, hub, media, board, publicDir, pingMs = PING_MS }) {
   return http.createServer(async (req, res) => {
     // Nothing a client sends may take the process down.
     try {
@@ -86,6 +103,14 @@ export function createServer({ config, hub, media, publicDir, pingMs = PING_MS }
         // reports that itself (via the hub). Answer with the last known state.
         if (state.status === 'unavailable' && hub.snapshot().media) state = hub.snapshot().media;
         return send(res, 200, JSON.stringify(state), 'application/json');
+      }
+      const b = /^\/api\/board\/(\d+)$/.exec(path);
+      if (b && board) {
+        if (req.method !== 'POST') return send(res, 405, 'method not allowed');
+        const move = cleanMove(await readJson(req));
+        if (!move) return send(res, 400, 'bad move');
+        const status = await board.move(Number(b[1]), move);
+        return send(res, status >= 200 && status < 300 ? 200 : 502, JSON.stringify({ status }), 'application/json');
       }
       return send(res, 404, 'not found');
     }
