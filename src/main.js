@@ -8,6 +8,7 @@ import { createServer } from './server.js';
 import { createUsagePoller } from './usage.js';
 import { createWeatherPoller } from './weather.js';
 import { createMedia } from './media.js';
+import { createBoard } from './board.js';
 import { lanAddresses } from './net.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +22,9 @@ const media = createMedia({
   onUpdate: (s) => hub.set('media', s),
 });
 
-const server = createServer({ config, hub, media, publicDir: join(root, 'public') });
+const board = createBoard({ config, onUpdate: (s) => hub.set('board', s) });
+
+const server = createServer({ config, hub, media, board, publicDir: join(root, 'public') });
 
 server.listen(config.port, '0.0.0.0', () => {
   const [best = 'localhost', ...others] = lanAddresses(networkInterfaces());
@@ -35,6 +38,7 @@ server.listen(config.port, '0.0.0.0', () => {
   usage.start();
   weather.start();
   media.start();
+  board.start();
 });
 
 server.on('error', (err) => {
@@ -48,6 +52,7 @@ function shutdown() {
   usage.stop();
   weather.stop();
   media.stop();
+  board.stop();
   server.closeAllConnections();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

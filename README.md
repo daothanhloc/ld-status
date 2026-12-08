@@ -6,6 +6,7 @@ Turns an Android phone into a desk screen for your Windows PC:
 - Hanoi weather (Open-Meteo, no key)
 - Claude plan limits: 5-hour and weekly (plus a model-specific weekly line if your plan has one)
 - music remote for the PC: previous, play/pause, next, volume − / +
+- a todo board (Kanban) from DauBap, one tap away
 
 The server runs in **WSL**. The phone just opens a web page on your home Wi-Fi.
 
@@ -195,6 +196,20 @@ Only the tunnel runs in Docker (Docker Desktop with WSL integration).
 Anyone with that URL can use the dashboard, and Cloudflare sees the URL including the key.
 If it leaks, delete `config.json` and restart the app to get a new key.
 Don't use a `trycloudflare.com` quick tunnel: it doesn't pass the live updates (Server-Sent Events) the page needs.
+
+## Todo board (DauBap)
+
+The list button next to full screen switches to a Kanban board (To do, Doing, Done) of everything DauBap knows you still owe, highest priority first.
+Hold a card, then drag it to a new place or column, or onto the red zone to remove it; the change goes to DauBap (never back to Jira or Slack).
+This server reads the board from DauBap every 30 seconds; the phone never sees DauBap's token.
+Add to `config.json`:
+
+```json
+"daubapUrl": "http://127.0.0.1:18787",
+"daubapToken": "<DAUBAP_API_TOKEN from DauBap's .env>"
+```
+
+Without `daubapToken` the button stays hidden.
 
 ## Usage panel
 

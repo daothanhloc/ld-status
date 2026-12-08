@@ -1,7 +1,7 @@
-// Holds the latest usage / weather / media state and tells subscribers when
+// Holds the latest usage / weather / media / board state and tells subscribers when
 // any part actually changes.
 export function createStateHub() {
-  const parts = { usage: null, weather: null, media: null };
+  const parts = { usage: null, weather: null, media: null, board: null };
   const subs = new Set();
 
   return {
